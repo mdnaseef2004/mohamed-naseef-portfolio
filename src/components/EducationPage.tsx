@@ -48,6 +48,22 @@ function usePrefersReducedMotion() {
   return reduced;
 }
 
+function useIsDesktop() {
+  const [isDesktop, setIsDesktop] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= 1024 : true
+  );
+
+  useEffect(() => {
+    const mq = window.matchMedia('(min-width: 1024px)');
+    const update = () => setIsDesktop(mq.matches);
+    update();
+    mq.addEventListener('change', update);
+    return () => mq.removeEventListener('change', update);
+  }, []);
+
+  return isDesktop;
+}
+
 function useVerticalConveyor(
   itemRefs: React.MutableRefObject<(HTMLLIElement | null)[]>,
   phases: number[],
@@ -55,11 +71,14 @@ function useVerticalConveyor(
   travelHalfPx: number,
   minScale: number,
   alignLeft: boolean,
+  enabled: boolean,
   reducedMotion: boolean
 ) {
   const pausedRef = useRef(false);
 
   useEffect(() => {
+    if (!enabled) return;
+
     if (reducedMotion) {
       itemRefs.current.forEach((el) => {
         if (!el) return;
@@ -84,11 +103,11 @@ function useVerticalConveyor(
         const dist = Math.abs(u - 0.5) * 2; // 0 at center, 1 at top/bottom edge
         const bell = Math.max(0, Math.cos((dist * Math.PI) / 2));
 
-        const opacity = Math.max(0, Math.min(1, bell * 1.18));
+        const opacity = Math.max(0, Math.min(1, Math.pow(bell, 1.2) * 1.25));
         const scale = minScale + (1 - minScale) * Math.pow(bell, 1.5);
 
         el.style.transformOrigin = alignLeft ? 'left center' : 'center center';
-        el.style.transform = `translate3d(0, ${y.toFixed(2)}px, 0) scale(${scale.toFixed(4)})`;
+        el.style.transform = `translate3d(0, ${y.toFixed(2)}px, 0) translateY(-50%) scale(${scale.toFixed(4)})`;
         el.style.opacity = opacity.toFixed(3);
       });
     };
@@ -107,13 +126,31 @@ function useVerticalConveyor(
 
     rafId = window.requestAnimationFrame(tick);
     return () => window.cancelAnimationFrame(rafId);
-  }, [itemRefs, phases, cycleMs, travelHalfPx, minScale, alignLeft, reducedMotion]);
+  }, [
+    itemRefs,
+    phases,
+    cycleMs,
+    travelHalfPx,
+    minScale,
+    alignLeft,
+    enabled,
+    reducedMotion,
+  ]);
 
   return {
     onMouseEnter: () => {
       pausedRef.current = true;
     },
     onMouseLeave: () => {
+      pausedRef.current = false;
+    },
+    onPointerDown: () => {
+      pausedRef.current = true;
+    },
+    onPointerUp: () => {
+      pausedRef.current = false;
+    },
+    onPointerCancel: () => {
       pausedRef.current = false;
     },
   };
@@ -123,33 +160,36 @@ const MILESTONE_PHASES = TIMELINE_MILESTONES.map((m) => m.phase);
 
 export function EducationPage() {
   const reducedMotion = usePrefersReducedMotion();
+  const isDesktop = useIsDesktop();
   const mobileRowRefs = useRef<(HTMLLIElement | null)[]>([]);
   const desktopRowRefs = useRef<(HTMLLIElement | null)[]>([]);
 
-  useVerticalConveyor(
+  const mobileHandlers = useVerticalConveyor(
     mobileRowRefs,
     MILESTONE_PHASES,
     12000,
-    118,
-    0.86,
+    154,
+    0.85,
     false,
+    !isDesktop,
     reducedMotion
   );
 
-  const desktopHover = useVerticalConveyor(
+  const desktopHandlers = useVerticalConveyor(
     desktopRowRefs,
     MILESTONE_PHASES,
     14000,
-    132,
+    140,
     0.84,
     true,
+    isDesktop,
     reducedMotion
   );
 
   return (
     <section
       aria-label="Education"
-      className="relative flex min-h-[calc(100vh-5rem)] flex-col justify-between overflow-x-clip bg-[#FDFEFD] sm:min-h-[calc(100vh-7rem)] lg:min-h-[calc(100vh-8rem)]"
+      className="relative flex min-h-[calc(100vh-5rem)] flex-col justify-between overflow-x-clip bg-[#FDFEFD] pb-20 sm:min-h-[calc(100vh-7rem)] sm:pb-24 lg:min-h-[calc(100vh-8rem)] lg:pb-0"
     >
       {/* Upper Intro + Continuous Vertical Timeline Band */}
       <div className="mx-auto flex w-full max-w-[1220px] flex-1 flex-col items-center justify-center px-6 pt-6 sm:px-10 sm:pt-8 lg:grid lg:grid-cols-12 lg:items-center lg:gap-12 lg:px-14 lg:pt-8">
@@ -183,24 +223,34 @@ export function EducationPage() {
           initial={{ opacity: 0, y: 10 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ delay: 0.14, duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
-          className="mt-8 flex w-full justify-center sm:mt-10 lg:hidden"
+          className="mt-6 flex w-full justify-center sm:mt-10 lg:hidden"
         >
-          <div className="edu-conveyor-mobile relative w-full max-w-[380px] sm:max-w-[440px]">
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-x-0 top-0 z-10 h-14 bg-gradient-to-b from-[#FDFEFD] to-transparent"
-            />
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-x-0 bottom-0 z-10 h-14 bg-gradient-to-t from-[#FDFEFD] to-transparent"
-            />
+          <div
+            onPointerDown={mobileHandlers.onPointerDown}
+            onPointerUp={mobileHandlers.onPointerUp}
+            onPointerCancel={mobileHandlers.onPointerCancel}
+            onPointerLeave={mobileHandlers.onPointerUp}
+            className="edu-conveyor-mobile relative w-full max-w-[390px] touch-pan-y sm:max-w-[460px]"
+          >
+            {!reducedMotion && (
+              <>
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-x-0 top-0 z-10 h-16 bg-gradient-to-b from-[#FDFEFD] via-[#FDFEFD]/80 to-transparent"
+                />
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-x-0 bottom-0 z-10 h-16 bg-gradient-to-t from-[#FDFEFD] via-[#FDFEFD]/80 to-transparent"
+                />
+              </>
+            )}
 
             <ol
               aria-label="Education timeline"
               className={
                 reducedMotion
                   ? 'flex flex-col items-center gap-5 py-2'
-                  : 'relative h-[236px] w-full overflow-hidden sm:h-[260px]'
+                  : 'relative h-[284px] w-full overflow-hidden sm:h-[304px]'
               }
             >
               {TIMELINE_MILESTONES.map((item, idx) => (
@@ -212,16 +262,16 @@ export function EducationPage() {
                   className={
                     reducedMotion
                       ? 'flex flex-col items-center text-center'
-                      : 'edu-conveyor-item absolute inset-x-0 top-1/2 -mt-[40px] flex flex-col items-center px-2 text-center will-change-[transform,opacity]'
+                      : 'edu-conveyor-item absolute inset-x-0 top-1/2 flex flex-col items-center px-2 text-center will-change-[transform,opacity]'
                   }
                 >
-                  <time className="text-[14px] font-medium tracking-wide text-[#001524] sm:text-[15px]">
+                  <time className="text-[13px] font-medium tracking-wide text-[#001524] sm:text-[15px]">
                     {item.year}
                   </time>
-                  <span className="mt-0.5 font-display text-[22px] font-medium leading-[1.15] tracking-[-0.02em] text-[#001524] sm:text-[26px]">
+                  <span className="mt-0.5 font-display text-[20px] font-medium leading-[1.15] tracking-[-0.02em] text-[#001524] sm:text-[24px]">
                     {item.degree}
                   </span>
-                  <span className="mt-1 text-[14px] font-light text-[#343A40] sm:text-[16px]">
+                  <span className="mt-1 text-[13.5px] font-light text-[#343A40] sm:text-[15.5px]">
                     {item.level}
                   </span>
                 </li>
@@ -238,8 +288,8 @@ export function EducationPage() {
           className="hidden lg:col-span-6 lg:block"
         >
           <div
-            onMouseEnter={desktopHover.onMouseEnter}
-            onMouseLeave={desktopHover.onMouseLeave}
+            onMouseEnter={desktopHandlers.onMouseEnter}
+            onMouseLeave={desktopHandlers.onMouseLeave}
             className="relative mx-auto w-full max-w-[430px]"
           >
             {!reducedMotion && (
@@ -261,7 +311,7 @@ export function EducationPage() {
               className={
                 reducedMotion
                   ? 'flex flex-col gap-5 py-2'
-                  : 'relative h-[270px] w-full overflow-hidden'
+                  : 'relative h-[284px] w-full overflow-hidden'
               }
             >
               {TIMELINE_MILESTONES.map((item, idx) => (
@@ -273,7 +323,7 @@ export function EducationPage() {
                   className={
                     reducedMotion
                       ? 'flex items-center gap-6'
-                      : 'edu-conveyor-item absolute inset-x-0 top-1/2 -mt-[28px] flex items-center gap-6 will-change-[transform,opacity]'
+                      : 'edu-conveyor-item absolute inset-x-0 top-1/2 flex items-center gap-6 will-change-[transform,opacity]'
                   }
                 >
                   <time className="relative z-2 w-[68px] shrink-0 bg-[#FDFEFD] py-1.5 text-center font-sans text-[14px] font-medium text-[#001524]">
@@ -302,25 +352,29 @@ export function EducationPage() {
         className="pointer-events-none relative mt-auto w-full overflow-hidden pt-4"
         aria-hidden="true"
       >
-        {/* Mobile & Tablet (< lg): Continuous horizontal panoramic drift */}
-        <div className="w-full overflow-hidden lg:hidden">
+        {/* Mobile & Tablet (< lg): Continuous seamless horizontal panoramic drift */}
+        <div className="w-full overflow-hidden [mask-image:linear-gradient(to_right,transparent,black_6%,black_94%,transparent)] lg:hidden">
           <div className="edu-campus-track">
-            <img
-              src={naseefCampus}
-              alt=""
-              loading="eager"
-              decoding="sync"
-              className="aspect-[1344/423] h-[245px] w-auto max-w-none shrink-0 select-none sm:h-[300px] md:h-[325px]"
-              draggable={false}
-            />
-            <img
-              src={naseefCampus}
-              alt=""
-              loading="eager"
-              decoding="sync"
-              className="aspect-[1344/423] h-[245px] w-auto max-w-none shrink-0 select-none sm:h-[300px] md:h-[325px]"
-              draggable={false}
-            />
+            <div className="shrink-0 pr-8 sm:pr-12">
+              <img
+                src={naseefCampus}
+                alt=""
+                loading="eager"
+                decoding="async"
+                className="h-[195px] w-[620px] max-w-none select-none object-contain min-[390px]:h-[215px] min-[390px]:w-[683px] sm:h-[280px] sm:w-[890px] md:h-[310px] md:w-[985px]"
+                draggable={false}
+              />
+            </div>
+            <div className="shrink-0 pr-8 sm:pr-12">
+              <img
+                src={naseefCampus}
+                alt=""
+                loading="eager"
+                decoding="async"
+                className="h-[195px] w-[620px] max-w-none select-none object-contain min-[390px]:h-[215px] min-[390px]:w-[683px] sm:h-[280px] sm:w-[890px] md:h-[310px] md:w-[985px]"
+                draggable={false}
+              />
+            </div>
           </div>
         </div>
 

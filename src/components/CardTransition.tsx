@@ -32,7 +32,11 @@ interface CardTransitionProps {
 export function measureVisibleCards(): ClonedCardSnapshot[] {
   const buttons = Array.from(
     document.querySelectorAll<HTMLButtonElement>('[data-card-id]')
-  ).filter((el) => el.offsetParent !== null && el.offsetWidth > 0);
+  ).filter((el) => {
+    if (el.offsetParent === null || el.offsetWidth <= 0) return false;
+    const style = window.getComputedStyle(el);
+    return style.visibility !== 'hidden' && Number(style.opacity) > 0.05;
+  });
 
   return buttons
     .map((el) => {
